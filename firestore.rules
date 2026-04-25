@@ -1,0 +1,87 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Helpers
+    function isSignedIn() { return request.auth != null; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    
+    // User Profile Rules
+    match /users/{userId} {
+      function isValidUser(data) {
+        return data.keys().hasAll(['uid', 'email', 'displayName', 'photoURL']) &&
+               data.uid == request.auth.uid &&
+               data.email == request.auth.token.email &&
+               data.displayName is string &&
+               data.displayName.size() <= 100;
+      }
+      
+      allow get: if isSignedIn();
+      allow list: if false; // Never allow listing users
+      allow create: if isSignedIn() && userId == request.auth.uid && isValidUser(incoming());
+      allow update: if isSignedIn() && userId == request.auth.uid && isValidUser(incoming()) &&
+                     incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL']);
+    }
+
+    // Group Rules
+    match /groups/{groupId} {
+      function isValidGroup(data) {
+        return data.keys().hasAll(['name', 'createdBy', 'members', 'createdAt', 'description']) &&
+               data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+               data.createdBy == request.auth.uid &&
+               data.members is list && data.members.size() <= 64 &&
+               request.auth.uid in data.members;
+      }
+      
+      function isMember() {
+        return isSignedIn() && request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.members;
+      }
+
+      allow get: if isSignedIn() && request.auth.uid in resource.data.members;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.members;
+      allow create: if isSignedIn() && isValidGroup(incoming()) && isValidId(groupId);
+      allow update: if isSignedIn() && 
+                    resource.data.members.hasAny([request.auth.uid]) && 
+                    incoming().createdBy == existing().createdBy &&
+                    (
+                      // Action: Edit group details
+                      incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'members']) &&
+                      incoming().members.hasAny([request.auth.uid])
+                    );
+      allow delete: if isSignedIn() && resource.data.createdBy == request.auth.uid;
+
+      // Expenses Subcollection
+      match /expenses/{expenseId} {
+        function isValidExpense(data) {
+          return data.keys().hasAll(['groupId', 'description', 'amount', 'paidBy', 'participants', 'splitType', 'date', 'createdAt', 'involvedUids']) &&
+                 data.groupId == groupId &&
+                 data.description is string && data.description.size() <= 200 &&
+                 data.amount is number && data.amount > 0 &&
+                 data.paidBy is string &&
+                 data.participants is list && data.participants.size() > 0 &&
+                 data.splitType in ['equal', 'unequal', 'percentage'] &&
+                 data.involvedUids is list;
+        }
+
+        allow read: if isMember();
+        allow create: if isMember() && isValidExpense(incoming()) && isValidId(expenseId);
+        allow update: if isMember() && 
+                      incoming().diff(existing()).affectedKeys().hasOnly(['description', 'amount', 'participants', 'splitType', 'notes', 'involvedUids']) &&
+                      isValidExpense(incoming());
+        allow delete: if isMember();
+      }
+    }
+
+    // Collection Group Rule for Expenses
+    match /{path=**}/expenses/{expenseId} {
+      allow read: if isSignedIn() && 
+                   request.auth.uid in resource.data.get('involvedUids', []);
+    }
+  }
+}

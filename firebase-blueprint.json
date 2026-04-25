@@ -1,0 +1,60 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "User account information",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" }
+      },
+      "required": ["uid", "email", "displayName"]
+    },
+    "Group": {
+      "title": "Expense Group",
+      "description": "A shared group for expenses",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "members": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["name", "createdBy", "members", "createdAt"]
+    },
+    "Expense": {
+      "title": "Group Expense",
+      "description": "An expense shared within a group",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string" },
+        "description": { "type": "string" },
+        "amount": { "type": "number" },
+        "paidBy": { "type": "string" },
+        "participants": { "type": "array" },
+        "splitType": { "type": "string", "enum": ["equal", "unequal", "percentage"] },
+        "date": { "type": "number" },
+        "createdAt": { "type": "number" },
+        "notes": { "type": "string" }
+      },
+      "required": ["groupId", "description", "amount", "paidBy", "participants", "splitType", "date", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Individual user profiles"
+    },
+    "/groups/{groupId}": {
+      "schema": "Group",
+      "description": "Groups managed by users"
+    },
+    "/groups/{groupId}/expenses/{expenseId}": {
+      "schema": "Expense",
+      "description": "Expenses within a group"
+    }
+  }
+}
